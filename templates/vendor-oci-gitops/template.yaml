@@ -1,0 +1,138 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: vendor-oci-gitops
+  title: Onboard a vendor OCI image with OpenShift GitOps
+  description: >-
+    Create an operations-owned GitOps repository for a vendor-supplied OCI image.
+    It includes a deny-all network baseline, RHACS roxctl security checks, and
+    OpenShift user-workload monitoring.
+  tags:
+    - openshift
+    - gitops
+    - argocd
+    - tekton
+    - rhacs
+    - container
+spec:
+  owner: group:default/platform-team
+  type: service
+
+  parameters:
+    - title: Workload details
+      required:
+        - name
+        - description
+        - image
+        - namespace
+        - imagePullSecret
+      properties:
+        name:
+          title: Workload name
+          description: DNS-safe name for the workload and generated GitOps repository.
+          type: string
+          pattern: '^[a-z]([-a-z0-9]*[a-z0-9])?$'
+          maxLength: 40
+          ui:autofocus: true
+        description:
+          title: Description
+          type: string
+          description: What the vendor image does and who operates it.
+        image:
+          title: Vendor OCI image
+          type: string
+          default: registry.access.redhat.com/ubi9/python-312:latest
+          description: >-
+            Fully qualified, immutable image reference. Use a digest for a repeatable
+            production deployment. The default is the Red Hat UBI 9 Python 3.12 image.
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._/:@-]+$'
+        namespace:
+          title: Existing target namespace
+          type: string
+          description: >-
+            Existing OpenShift project to deploy into. This template deliberately does
+            not create namespaces or other environments.
+          pattern: '^[a-z]([-a-z0-9]*[a-z0-9])?$'
+          maxLength: 63
+        imagePullSecret:
+          title: Registry pull-secret name
+          type: string
+          default: redhat-registry-pull-secret
+          description: Existing namespace secret with credentials for the vendor registry.
+          pattern: '^[a-z]([-a-z0-9]*[a-z0-9])?$'
+        port:
+          title: Application port
+          type: integer
+          default: 8080
+          minimum: 1
+          maximum: 65535
+        healthPath:
+          title: HTTP health endpoint
+          type: string
+          default: /health
+          pattern: '^/.*'
+        replicas:
+          title: Replicas
+          type: integer
+          default: 2
+          minimum: 1
+          maximum: 10
+    - title: GitOps repository
+      required:
+        - repoUrl
+      properties:
+        repoUrl:
+          title: GitHub repository location
+          type: string
+          description: A new GitOps repository in the shaneboulden GitHub account.
+          ui:field: RepoUrlPicker
+          ui:options:
+            allowedHosts:
+              - github.com
+            allowedOwners:
+              - shaneboulden
+            requestUserCredentials:
+              secretsKey: USER_OAUTH_TOKEN
+              additionalScopes:
+                github: repo
+
+  steps:
+    - id: fetch-skeleton
+      name: Render GitOps repository
+      action: fetch:template
+      input:
+        url: ./skeleton
+        values:
+          name: ${{ parameters.name }}
+          description: ${{ parameters.description }}
+          image: ${{ parameters.image }}
+          namespace: ${{ parameters.namespace }}
+          imagePullSecret: ${{ parameters.imagePullSecret }}
+          port: ${{ parameters.port }}
+          healthPath: ${{ parameters.healthPath }}
+          replicas: ${{ parameters.replicas }}
+          owner: group:default/platform-team
+          repoUrl: ${{ parameters.repoUrl }}
+    - id: publish
+      name: Publish GitOps repository
+      action: publish:github
+      input:
+        repoUrl: ${{ parameters.repoUrl }}
+        defaultBranch: main
+        repoVisibility: private
+        token: ${{ secrets.USER_OAUTH_TOKEN }}
+        description: GitOps deployment configuration for ${{ parameters.name }}
+    - id: register
+      name: Register deployed component in the catalog
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+        catalogInfoPath: /catalog-info.yaml
+
+  output:
+    links:
+      - title: GitOps repository
+        url: ${{ steps.publish.output.remoteUrl }}
+      - title: Catalog component
+        icon: catalog
+        entityRef: ${{ steps.register.output.entityRef }}

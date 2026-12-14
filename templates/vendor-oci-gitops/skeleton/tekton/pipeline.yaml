@@ -1,0 +1,92 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: ${{ values.name }}-rhacs-gate
+spec:
+  description: Scan and policy-check the vendor image and its deployment manifests before GitOps promotion.
+  params:
+    - name: image
+      type: string
+      default: ${{ values.image }}
+    - name: git-url
+      type: string
+      description: HTTPS clone URL for this GitOps repository.
+    - name: manifest-path
+      type: string
+      default: deploy/base/deployment.yaml
+  workspaces:
+    - name: source
+  tasks:
+    - name: fetch-deployment-config
+      taskRef:
+        kind: ClusterTask
+        name: git-clone
+      params:
+        - name: url
+          value: $(params.git-url)
+        - name: revision
+          value: main
+      workspaces:
+        - name: output
+          workspace: source
+    - name: image-scan-and-check
+      taskSpec:
+        params:
+          - name: image
+            type: string
+        steps:
+          - name: scan
+            image: registry.redhat.io/advanced-cluster-security/rhacs-roxctl-rhel8:latest
+            env:
+              - name: ROX_ENDPOINT
+                valueFrom:
+                  secretKeyRef:
+                    name: rox-central
+                    key: endpoint
+              - name: ROX_API_TOKEN
+                valueFrom:
+                  secretKeyRef:
+                    name: rox-central
+                    key: token
+            script: |
+              #!/usr/bin/env sh
+              set -eu
+              roxctl image scan --image="$(params.image)" --force
+              roxctl image check --image="$(params.image)" --force
+        workspaces: []
+      params:
+        - name: image
+          value: $(params.image)
+    - name: deployment-check
+      runAfter:
+        - fetch-deployment-config
+        - image-scan-and-check
+      taskSpec:
+        params:
+          - name: manifest-path
+            type: string
+        workspaces:
+          - name: source
+        steps:
+          - name: check
+            image: registry.redhat.io/advanced-cluster-security/rhacs-roxctl-rhel8:latest
+            env:
+              - name: ROX_ENDPOINT
+                valueFrom:
+                  secretKeyRef:
+                    name: rox-central
+                    key: endpoint
+              - name: ROX_API_TOKEN
+                valueFrom:
+                  secretKeyRef:
+                    name: rox-central
+                    key: token
+            script: |
+              #!/usr/bin/env sh
+              set -eu
+              roxctl deployment check --file="$(workspaces.source.path)/$(params.manifest-path)"
+      params:
+        - name: manifest-path
+          value: $(params.manifest-path)
+      workspaces:
+        - name: source

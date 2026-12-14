@@ -1,0 +1,6 @@
+site_name: ${{ values.name }} operations guide
+site_description: GitOps deployment documentation for a vendor-supplied OCI image
+nav:
+  - Home: index.md
+plugins:
+  - techdocs-core

@@ -1,0 +1,8 @@
+apiVersion: backstage.io/v1alpha1
+kind: Location
+metadata:
+  name: container-vendor-golden-path-templates
+  description: RHDH templates for onboarding vendor-supplied OCI container images
+spec:
+  targets:
+    - ./templates/vendor-oci-gitops/template.yaml

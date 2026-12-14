@@ -1,0 +1,21 @@
+# Replace REPOSITORY_URL with this generated repository's HTTPS clone URL before applying.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ${{ values.name }}
+  namespace: openshift-gitops
+spec:
+  project: default
+  source:
+    repoURL: REPOSITORY_URL
+    targetRevision: main
+    path: deploy/overlays/demo
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ${{ values.namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
